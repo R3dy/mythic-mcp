@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import os
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 import yaml
 
 
@@ -37,12 +37,24 @@ def _env_override(data: Dict[str, Any], key: str, env_key: str) -> None:
     data[key] = value
 
 
-def load_config(path: str) -> AppConfig:
-    with open(path, "r", encoding="utf-8") as f:
-        raw = yaml.safe_load(f) or {}
+def load_config(path: Optional[str] = None) -> AppConfig:
+    """Load configuration from a YAML file and/or environment variables.
 
-    mythic_raw = raw.get("mythic", {})
-    mcp_raw = raw.get("mcp", {})
+    The ``path`` argument is optional. When it is ``None`` (or points at a
+    missing file), configuration is built purely from environment variables and
+    defaults. This lets MCP clients such as opencode configure the server via an
+    ``environment`` block without shipping a ``config.yaml`` on disk.
+    """
+    raw: Dict[str, Any] = {}
+    if path:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                raw = yaml.safe_load(f) or {}
+        except FileNotFoundError:
+            raw = {}
+
+    mythic_raw = raw.get("mythic", {}) or {}
+    mcp_raw = raw.get("mcp", {}) or {}
 
     _env_override(mythic_raw, "server_ip", "MYTHIC_SERVER_IP")
     _env_override(mythic_raw, "server_port", "MYTHIC_SERVER_PORT")
@@ -52,6 +64,8 @@ def load_config(path: str) -> AppConfig:
     _env_override(mythic_raw, "apitoken", "MYTHIC_APITOKEN")
     _env_override(mythic_raw, "timeout", "MYTHIC_TIMEOUT")
     _env_override(mythic_raw, "logging_level", "MYTHIC_LOGGING_LEVEL")
+    _env_override(mcp_raw, "name", "MYTHIC_MCP_NAME")
+    _env_override(mcp_raw, "instructions", "MYTHIC_MCP_INSTRUCTIONS")
 
     if isinstance(mythic_raw.get("server_port"), str):
         mythic_raw["server_port"] = int(mythic_raw["server_port"])
