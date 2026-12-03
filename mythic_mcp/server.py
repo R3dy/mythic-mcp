@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
+import os
+import sys
 from typing import Any, Dict, List, Optional, Union
 
 import yaml
@@ -25,26 +28,31 @@ class MythicSession:
 
     async def connect(self) -> None:
         cfg = self._config.mythic
-        if cfg.apitoken:
+        # Guard the JSON-RPC stdio stream: the Mythic SDK (or its deps) may write
+        # to stdout during login. On a stdio MCP transport anything but framed
+        # JSON-RPC on stdout corrupts the session, so redirect stdout to stderr
+        # for the duration of the login call only.
+        with contextlib.redirect_stdout(sys.stderr):
+            if cfg.apitoken:
+                self._mythic_instance = await mythic.login(
+                    server_ip=cfg.server_ip,
+                    server_port=cfg.server_port,
+                    apitoken=cfg.apitoken,
+                    ssl=cfg.ssl,
+                    timeout=cfg.timeout,
+                    logging_level=cfg.logging_level,
+                )
+                return
+
             self._mythic_instance = await mythic.login(
+                username=cfg.username,
+                password=cfg.password,
                 server_ip=cfg.server_ip,
                 server_port=cfg.server_port,
-                apitoken=cfg.apitoken,
                 ssl=cfg.ssl,
                 timeout=cfg.timeout,
                 logging_level=cfg.logging_level,
             )
-            return
-
-        self._mythic_instance = await mythic.login(
-            username=cfg.username,
-            password=cfg.password,
-            server_ip=cfg.server_ip,
-            server_port=cfg.server_port,
-            ssl=cfg.ssl,
-            timeout=cfg.timeout,
-            logging_level=cfg.logging_level,
-        )
 
 
 def _build_server(config: AppConfig) -> FastMCP:
@@ -2049,7 +2057,7 @@ def _bytes_to_b64(value: bytes) -> str:
     return base64.b64encode(value).decode("utf-8")
 
 
-async def _run_async(config_path: str) -> None:
+async def _run_async(config_path: Optional[str]) -> None:
     config = load_config(config_path)
     server = _build_server(config)
     await server.run_stdio_async(show_banner=False)
@@ -2059,8 +2067,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Mythic MCP Server")
     parser.add_argument(
         "--config",
-        required=True,
-        help="Path to config.yaml",
+        required=False,
+        default=os.getenv("MYTHIC_MCP_CONFIG"),
+        help=(
+            "Path to config.yaml. Optional: if omitted, configuration is read "
+            "from MYTHIC_* environment variables (and the MYTHIC_MCP_CONFIG env "
+            "var, if set, is used as the path)."
+        ),
     )
     args = parser.parse_args()
     asyncio.run(_run_async(args.config))
